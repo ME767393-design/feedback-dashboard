@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trainer Performance</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{--navy:#0d2142;--line:#d9e0ea;--bg:#f3f5f9}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.5 "Segoe UI",Tahoma,sans-serif;background:var(--bg);color:#17213a}
+header{background:var(--navy);color:#fff;padding:14px 20px}
+h1{margin:0 0 10px;font-size:20px}h2{font-size:16px;margin:0 0 8px}
+.bar{display:flex;flex-wrap:wrap;gap:8px}
+select,input,button{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:#fff;color:#17213a}
+nav{display:flex;flex-wrap:wrap;gap:4px;padding:10px 20px 0}
+nav button.on{background:var(--navy);color:#fff}
+main{padding:14px 20px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.card,section{background:#fff;border:1px solid var(--line);border-radius:6px;padding:12px}
+.card b{display:block;font-size:26px;color:var(--navy)}
+section{margin-bottom:12px;overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+.g{background:#dcf3e3;color:#12602f}.y{background:#fdf0c8;color:#765400}.r{background:#fbdede;color:#951d1d}.i{background:#e8ebf1;color:#4b566d}
+.tag{padding:2px 8px;border-radius:10px;white-space:nowrap}
+a{color:#1d4ed8;cursor:pointer}.chart{position:relative;height:280px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Trainer performance and accountability</h1>
+  <div class="bar">
+    <input type="date" id="from" aria-label="From date"><input type="date" id="to" aria-label="To date">
+    <select id="trainer" aria-label="Trainer"></select>
+    <select id="shift" aria-label="Shift"><option value="">All shifts</option><option>Morning</option><option>Night</option><option>Overnight</option></select>
+    <select id="kpi" aria-label="KPI"></select>
+    <select id="status" aria-label="Status"><option value="">All statuses</option><option>Excellent</option><option>Good</option><option>Needs Improvement</option><option>Critical</option><option>Insufficient Data</option></select>
+    <input type="password" id="key" placeholder="Access key" aria-label="Access key">
+    <button id="refresh">Refresh</button>
+  </div>
+</header>
+<nav id="nav"></nav>
+<main id="main">Loading…</main>
+<script>
+const API = 'https://script.google.com/a/macros/meti.ai/s/AKfycbzmirZVbI4iO-a1U6V6_3BXnSAg-dzzwaJysG9jTfuU_-0objyjsFpwDe3tCZu7U17F9A/exec';
+const $ = id => document.getElementById(id);
+const PAGES = ['Overview', 'Trainer profile', 'Comparison', 'KPI analysis', 'Feedback'];
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const pct = v => v === null ? '–' : v.toFixed(1) + '%';
+const cls = s => ({Excellent:'g', Good:'g', 'Needs Improvement':'y', Critical:'r'}[s] || 'i');
+const tag = s => `<span class="tag ${cls(s)}">${s}</span>`;
+let D, page = 0, charts = [], picked = new Set(), request = 0;
+
+function load() {
+  const f = {}, id = ++request;
+  ['from','to','trainer','shift','status'].forEach(k => f[k] = $(k).value);
+  $('main').textContent = 'Loading…';
+  const key = $('key').value.trim();
+  if (!key) { $('main').textContent = 'Enter the access key, then click Refresh.'; return; }
+  // Plain-text POST avoids a CORS preflight, which Apps Script cannot answer.
+  fetch(API, {method: 'POST', body: JSON.stringify({key, filters: f})})
+    .then(res => res.json())
+    .then(res => {
+      if (id !== request) return;
+      if (res.error) throw new Error(res.error);
+      D = res.data;
+      sessionStorage.setItem('key', key);
+      if ($('trainer').options.length === 0) {
+        $('trainer').innerHTML = '<option value="">All trainers</option>' + D.names.map(n => `<option>${esc(n)}</option>`).join('');
+        $('kpi').innerHTML = '<option value="">Overall score</option>' + D.kpis.map((k, i) => `<option value="${i}">${k}</option>`).join('');
+      }
+      render();
+    })
+    .catch(e => { if (id === request) $('main').textContent = 'Could not load: ' + e.message; });
+}
+
+const val = t => $('kpi').value === '' ? t.score : t.kpi[$('kpi').value];
+const ranked = list => list.filter(t => t.status !== 'Insufficient Data' && val(t) !== null).sort((a, b) => val(b) - val(a));
+const table = (head, rows) => rows.length ? `<table><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>` : '<p>No data for these filters.</p>';
+const box = (title, body) => `<section><h2>${title}</h2>${body}</section>`;
+const card = (label, v) => `<div class="card">${label}<b>${v}</b></div>`;
+const list = a => a.length ? '<ul>' + a.map(x => `<li>${x}</li>`).join('') + '</ul>' : '<p>None in this period.</p>';
+const link = t => `<a data-name="${esc(t.name)}">${esc(t.name)}</a>`;
+const row = t => [link(t), pct(val(t)), t.n, tag(t.status)];
+const HEAD = ['Trainer', 'Score', 'Responses', 'Status'];
+
+function chart(id, type, labels, sets) {
+  if (!window.Chart) return;
+  charts.push(new Chart($(id), {type, data: {labels, datasets: sets},
+    options: {maintainAspectRatio: false, scales: {y: {min: 0, max: 100}}}}));
+}
+const canvas = id => `<div class="chart"><canvas id="${id}"></canvas></div>`;
+const series = (label, data) => ({label, data, backgroundColor: '#2b5797', borderColor: '#2b5797'});
+
+function render() {
+  if (!D) return;
+  charts.forEach(c => c.destroy()); charts = [];
+  $('nav').innerHTML = PAGES.map((p, i) => `<button data-page="${i}" class="${i === page ? 'on' : ''}">${p}</button>`).join('');
+  const T = D.trainers, r = ranked(T), count = s => T.filter(t => s.includes(t.status)).length;
+  const note = (D.test ? '<p class="tag y">Showing sample data</p>' : '') +
+    (D.skipped || D.duplicates ? `<p>Excluded: ${D.skipped} rows without a shift or trainer, ${D.duplicates} duplicates.</p>` : '');
+  let h = '';
+  if (page === 0) {
+    const n = Math.min(5, r.length), bottom = r.slice(n).slice(-5).reverse();
+    h = `<div class="cards">${card('Submissions', D.total.n) + card('Trainers', T.length) +
+      card('Satisfaction (1–5)', D.total.sat === null ? '–' : D.total.sat.toFixed(2)) + card('Overall performance', pct(D.total.score)) +
+      card('Meeting expectations', count(['Excellent','Good'])) + card('Below expectations', count(['Needs Improvement','Critical'])) +
+      card('Insufficient data', count(['Insufficient Data']))}</div>` +
+      box('Top 5', table(HEAD, r.slice(0, n).map(row))) + box('Bottom 5', table(HEAD, bottom.map(row))) +
+      box('Performance distribution (trainers)', '<div class="chart"><canvas id="dist"></canvas></div>') +
+      box('Monthly trend', canvas('trend'));
+  } else if (page === 1) {
+    const t = T.find(x => x.name === $('trainer').value);
+    if (!t) h = box('Choose a trainer', '<p>Select one in the trainer filter, or clear other filters if the list is empty.</p>');
+    else h = `<div class="cards">${card('Overall score', pct(t.score)) + card('Responses', t.n) + card('Status', tag(t.status))}</div>` +
+      box(esc(t.name), `<p>Shift: ${t.shifts || '–'}<br>Recommended action: ${t.action}</p>`) +
+      box('KPI ratings', table(['KPI', 'Score', 'Average (1–5)', 'Responses'], D.kpis.map((k, i) => [k, pct(t.kpi[i]), t.kpi[i] === null ? '–' : (t.kpi[i] / 20).toFixed(2), t.kpiN[i]]))) +
+      (t.status === 'Insufficient Data' ? '' : box('Strengths', list(t.strengths)) + box('Weaknesses and recommendations', list(t.weaknesses.map((w, i) => `${w}: ${t.advice[i]}`)))) +
+      box('History', canvas('trend') + table(['Month', 'Score', 'Change', 'Responses'], t.months.map((m, i) => {
+        const p = i ? t.months[i - 1].score : null;
+        return [m.m, pct(m.score), p === null || m.score === null ? '–' : (m.score - p).toFixed(1), m.n];
+      }))) + box('Written feedback', comments(D.comments.filter(c => c.trainer === t.name)));
+  } else if (page === 2) {
+    const chosen = picked.size ? T.filter(t => picked.has(t.name)) : r.slice(0, 5);
+    h = box('Pick trainers to compare', T.map(t => `<label><input type="checkbox" value="${esc(t.name)}" ${picked.has(t.name) ? 'checked' : ''}> ${esc(t.name)} </label>`).join(' ')) +
+      box('Score', canvas('cmp')) +
+      box('KPI scores', table(['KPI'].concat(chosen.map(link)), D.kpis.map((k, i) => [k].concat(chosen.map(t => pct(t.kpi[i])))))) +
+      box('Ranking (trainers with enough data)', table(['Rank'].concat(HEAD), r.map((t, i) => [i + 1].concat(row(t)))));
+  } else if (page === 3) {
+    const ks = D.kpis.map((k, i) => i).filter(i => $('kpi').value === '' || i === Number($('kpi').value));
+    h = box('KPI averages', canvas('kpis')) + box('KPI by trainer', table(['Trainer', 'Responses', 'Status'].concat(ks.map(i => D.kpis[i])),
+      T.map(t => [link(t), t.n, tag(t.status)].concat(ks.map(i => pct(t.kpi[i]))))));
+  } else {
+    const themes = {};
+    D.comments.forEach(c => c.themes.forEach(x => themes[x] = (themes[x] || 0) + 1));
+    h = box('Recurring themes (keyword matches, not sentiment)', table(['Theme', 'Comments'], Object.entries(themes).sort((a, b) => b[1] - a[1]))) +
+      box('Reported difficulties', comments(D.comments));
+  }
+  $('main').innerHTML = note + h;
+
+  if (page === 0) {
+    const S = ['Excellent','Good','Needs Improvement','Critical','Insufficient Data'];
+    if (window.Chart) charts.push(new Chart($('dist'), {type: 'bar', data: {labels: S, datasets: [{label: 'Trainers', data: S.map(s => count([s])), backgroundColor: ['#1f8a4c','#63b37f','#d9a400','#c43333','#9aa4b5']}]}, options: {maintainAspectRatio: false}}));
+  }
+  if ($('trend')) {
+    const t = page === 1 ? T.find(x => x.name === $('trainer').value) : null, m = t ? t.months : D.trend;
+    chart('trend', 'line', m.map(x => x.m), [series('Score %', m.map(x => x.score))]);
+  }
+  if ($('cmp')) {
+    const c = picked.size ? T.filter(t => picked.has(t.name)) : r.slice(0, 5);
+    chart('cmp', 'bar', c.map(t => t.name), [series('Score %', c.map(val))]);
+  }
+  if ($('kpis')) chart('kpis', 'bar', D.kpis, [series('Score %', D.total.kpi)]);
+}
+
+function comments(a) {
+  return table(['Date', 'Shift', 'Trainer', 'Comment'], a.slice(0, 200).map(c => [c.date, c.shift, esc(c.trainer), `<span dir="auto">${esc(c.text)}</span>`]));
+}
+
+document.addEventListener('click', e => {
+  const d = e.target.dataset;
+  if (d.page !== undefined) { page = Number(d.page); render(); }
+  if (d.name !== undefined) { $('trainer').value = d.name; page = 1; load(); }
+});
+document.addEventListener('change', e => {
+  if (e.target.type === 'checkbox') { e.target.checked ? picked.add(e.target.value) : picked.delete(e.target.value); render(); }
+  else if (e.target.id === 'kpi') render();
+  else load();
+});
+$('refresh').onclick = load;
+$('key').value = sessionStorage.getItem('key') || '';
+load();
+</script>
+</body>
+</html>
