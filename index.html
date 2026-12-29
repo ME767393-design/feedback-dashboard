@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>تقييم المدربين</title>
+<title>Trainer Evaluation</title>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--navy:#12213f;--paper:#eef1f6;--line:#d8deea;--ink:#1a2540;--muted:#5d6a85}
@@ -14,7 +14,7 @@ h1{margin:0;font-size:22px}h2{font-size:18px;margin:0 0 10px}
 select,button{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--ink)}
 main{display:grid;grid-template-columns:minmax(280px,1fr) 2fr;gap:18px;padding:18px 24px;align-items:start}
 @media(max-width:820px){main{grid-template-columns:1fr}}
-#list button{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:right;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 12px;cursor:pointer}
+#list button{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 12px;cursor:pointer}
 #list button.on{background:var(--navy);color:#fff}
 small{color:var(--muted)}.on small{color:#c9d4ee}
 .panel{background:#fff;border:1px solid var(--line);border-radius:6px;padding:18px;margin-bottom:14px}
@@ -23,7 +23,7 @@ small{color:var(--muted)}.on small{color:#c9d4ee}
 .q{display:grid;grid-template-columns:1fr 150px 56px;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 @media(max-width:560px){.q{grid-template-columns:1fr 56px}.seg{grid-column:1/-1;order:3}}
 .seg{display:flex;gap:3px;height:12px}
-.seg i{flex:1;background:linear-gradient(to left,var(--c) var(--f),#e3e8f2 var(--f))}
+.seg i{flex:1;background:linear-gradient(to right,var(--c) var(--f),#e3e8f2 var(--f))}
 .g{--c:#1f8a4c}.y{--c:#c99200}.r{--c:#c43d3d}
 .tag{color:#fff;background:var(--c);border-radius:4px;padding:2px 10px}
 li{margin-bottom:8px}
@@ -31,17 +31,17 @@ li{margin-bottom:8px}
 </head>
 <body>
 <header>
-  <h1>تقييم المدربين</h1>
+  <h1>Trainer Evaluation</h1>
   <div>
-    <select id="month" aria-label="الشهر"></select>
-    <select id="shift" aria-label="الشيفت"><option value="">كل الشيفتات</option><option>Morning</option><option>Night</option><option>Overnight</option></select>
-    <button id="refresh">تحديث</button>
+    <select id="month" aria-label="Month"></select>
+    <select id="shift" aria-label="Shift"><option value="">All shifts</option><option>Morning</option><option>Night</option><option>Overnight</option></select>
+    <button id="refresh">Refresh</button>
   </div>
 </header>
-<main><div id="list" class="panel">جاري التحميل…</div><div id="card"></div></main>
+<main><div id="list" class="panel">Loading…</div><div id="card"></div></main>
 <script>
 const API = 'https://script.google.com/macros/s/AKfycbwHfa3QAIdL4-VBHk8xcsIG_Rzr-KuH0v2EvJmorw5vVwsFQFCWBl-T8qTgWiVtvuvJ5g/exec';
-const MIN = 10; // أقل عدد ردود للحكم على المدرب
+const MIN = 10; // minimum responses before a trainer is rated
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 let data, current;
@@ -50,19 +50,19 @@ const sum = a => a.reduce((x, y) => x + y, 0);
 const pct = rows => { const v = rows.flatMap(r => r.scores).filter(x => x !== null); return v.length ? sum(v) / v.length * 20 : null; };
 const color = p => p >= 80 ? 'g' : p >= 70 ? 'y' : 'r';
 const show = p => p === null ? '–' : p.toFixed(1) + '%';
-const label = (p, n) => p === null || n < MIN ? 'ردود غير كافية' : p >= 90 ? 'ممتاز' : p >= 80 ? 'جيد' : p >= 70 ? 'محتاج تحسين' : 'حرج';
+const label = (p, n) => p === null || n < MIN ? 'Insufficient data' : p >= 90 ? 'Excellent' : p >= 80 ? 'Good' : p >= 70 ? 'Needs improvement' : 'Critical';
 
-function fail(msg) { $('list').textContent = 'تعذر التحميل: ' + msg; $('card').innerHTML = ''; }
+function fail(msg) { $('list').textContent = 'Could not load: ' + msg; $('card').innerHTML = ''; }
 function done(d) {
   data = d;
   const chosen = $('month').value;
   const months = [...new Set(d.rows.map(r => r.date.slice(0, 7)))].sort().reverse();
-  $('month').innerHTML = '<option value="">كل الشهور</option>' + months.map(m => `<option>${m}</option>`).join('');
+  $('month').innerHTML = '<option value="">All months</option>' + months.map(m => `<option>${m}</option>`).join('');
   $('month').value = months.includes(chosen) ? chosen : '';
   render();
 }
 function load() {
-  $('list').textContent = 'جاري التحميل…';
+  $('list').textContent = 'Loading…';
   if (window.google && google.script) {
     google.script.run.withSuccessHandler(done).withFailureHandler(e => fail(e.message)).getData();
   } else {
@@ -78,22 +78,22 @@ function render() {
   rows.forEach(r => (by[r.trainer] = by[r.trainer] || []).push(r));
   const names = Object.keys(by).sort((a, b) => pct(by[b]) - pct(by[a]));
   if (!names.includes(current)) current = names[0];
-  $('list').innerHTML = `<h2>الترتيب (${names.length})</h2>` + (names.map(n => {
+  $('list').innerHTML = `<h2>Ranking (${names.length})</h2>` + (names.map(n => {
     const p = pct(by[n]);
-    return `<button data-name="${esc(n)}" class="${n === current ? 'on' : ''}"><span dir="auto">${esc(n)}<br><small>${by[n].length} رد، ${label(p, by[n].length)}</small></span><strong>${show(p)}</strong></button>`;
-  }).join('') || '<p>مفيش ردود للفلتر ده.</p>');
+    return `<button data-name="${esc(n)}" class="${n === current ? 'on' : ''}"><span dir="auto">${esc(n)}<br><small>${by[n].length} response(s), ${label(p, by[n].length)}</small></span><strong>${show(p)}</strong></button>`;
+  }).join('') || '<p>No responses for these filters.</p>');
   if (!current) { $('card').innerHTML = ''; return; }
 
   const mine = by[current], p = pct(mine);
   const questions = data.questions.map((q, i) => {
     const v = mine.map(r => r.scores[i]).filter(x => x !== null), avg = v.length ? sum(v) / v.length : 0;
     const bars = [0, 1, 2, 3, 4].map(k => `<i style="--f:${Math.max(0, Math.min(1, avg - k)) * 100}%"></i>`).join('');
-    return `<div class="q ${color(avg * 20)}"><span>${esc(q)}</span><span class="seg">${bars}</span><strong>${v.length ? avg.toFixed(1) : '–'} / 5</strong></div>`;
+    return `<div class="q ${color(avg * 20)}"><span dir="auto">${esc(q)}</span><span class="seg">${bars}</span><strong>${v.length ? avg.toFixed(1) : '–'} / 5</strong></div>`;
   }).join('');
   const notes = mine.filter(r => r.note).sort((a, b) => b.date.localeCompare(a.date));
   $('card').innerHTML = `<div class="panel"><h2 dir="auto">${esc(current)}</h2>
-    <div class="total ${color(p)}"><b>${p === null ? '–' : (p * 0.6).toFixed(1)} / 60</b><strong>${show(p)}</strong><span class="tag">${label(p, mine.length)}</span><small>متوسط ${mine.length} رد</small></div>${questions}</div>
-    <div class="panel"><h2>الملاحظات (${notes.length})</h2><ul>${notes.map(r => `<li><span dir="auto">${esc(r.note)}</span><br><small>${r.date}، ${r.shift}</small></li>`).join('') || '<li>لا توجد ملاحظات.</li>'}</ul></div>`;
+    <div class="total ${color(p)}"><b>${p === null ? '–' : (p * 0.6).toFixed(1)} / 60</b><strong>${show(p)}</strong><span class="tag">${label(p, mine.length)}</span><small>Average of ${mine.length} response(s)</small></div>${questions}</div>
+    <div class="panel"><h2>Notes (${notes.length})</h2><ul>${notes.map(r => `<li><span dir="auto">${esc(r.note)}</span><br><small>${r.date}, ${r.shift}</small></li>`).join('') || '<li>No notes.</li>'}</ul></div>`;
 }
 
 $('list').onclick = e => { const b = e.target.closest('button'); if (b) { current = b.dataset.name; render(); } };
