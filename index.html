@@ -36,7 +36,6 @@ a{color:#1d4ed8;cursor:pointer}.chart{position:relative;height:280px}
     <select id="shift" aria-label="Shift"><option value="">All shifts</option><option>Morning</option><option>Night</option><option>Overnight</option></select>
     <select id="kpi" aria-label="KPI"></select>
     <select id="status" aria-label="Status"><option value="">All statuses</option><option>Excellent</option><option>Good</option><option>Needs Improvement</option><option>Critical</option><option>Insufficient Data</option></select>
-    <input type="password" id="key" placeholder="Access key" aria-label="Access key">
     <button id="refresh">Refresh</button>
   </div>
 </header>
@@ -56,16 +55,13 @@ function load() {
   const f = {}, id = ++request;
   ['from','to','trainer','shift','status'].forEach(k => f[k] = $(k).value);
   $('main').textContent = 'Loading…';
-  const key = $('key').value.trim();
-  if (!key) { $('main').textContent = 'Enter the access key, then click Refresh.'; return; }
   // Plain-text POST avoids a CORS preflight, which Apps Script cannot answer.
-  fetch(API, {method: 'POST', body: JSON.stringify({key, filters: f})})
+  fetch(API, {method: 'POST', body: JSON.stringify({filters: f})})
     .then(res => res.json())
     .then(res => {
       if (id !== request) return;
       if (res.error) throw new Error(res.error);
       D = res.data;
-      sessionStorage.setItem('key', key);
       if ($('trainer').options.length === 0) {
         $('trainer').innerHTML = '<option value="">All trainers</option>' + D.names.map(n => `<option>${esc(n)}</option>`).join('');
         $('kpi').innerHTML = '<option value="">Overall score</option>' + D.kpis.map((k, i) => `<option value="${i}">${k}</option>`).join('');
@@ -169,7 +165,6 @@ document.addEventListener('change', e => {
   else load();
 });
 $('refresh').onclick = load;
-$('key').value = sessionStorage.getItem('key') || '';
 load();
 </script>
 </body>
